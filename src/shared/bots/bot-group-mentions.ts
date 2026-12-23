@@ -163,10 +163,21 @@ export function roomMentions(
   nameEnd?: RegExp,
   unaddressed = UNADDRESSED_TEXT
 ): BotGroupMention[] {
+  return namedRoomMentions(text, roomNamed(group, bots), roomMemberIds(group), nameEnd, unaddressed)
+}
+
+/** Mixed human and bot rooms use the same quoting, address and punctuation rules. */
+export function namedRoomMentions(
+  text: string,
+  members: readonly Named[],
+  everyone: readonly string[],
+  nameEnd?: RegExp,
+  unaddressed = UNADDRESSED_TEXT
+) {
   return botGroupMentions(
     text.replace(QUOTED_FILE_REFERENCES, blank).replace(unaddressed, blank),
-    roomNamed(group, bots),
-    roomMemberIds(group),
+    members,
+    everyone,
     nameEnd
   )
 }

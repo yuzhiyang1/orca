@@ -28,6 +28,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { uiDateTimeFormat } from '@/i18n/ui-intl-formatters'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
+import { useTeamConfig, useLocalSharing } from '@/components/team/team-catalog'
+import { useTeamCopy } from '@/components/team/team-copy'
 import { useTeamSharingOffered } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import type { Bot } from '../../../../../shared/bot-types'
 import { useOrcaCloudSignedOut } from '../orca-cloud-signed-out'
@@ -48,7 +50,27 @@ import { BotCopyLinkOnlySharingView } from './BotCopyLinkOnlySharingView'
 import { appStoreActions } from '@/store/actions'
 
 /** The agent's sharing as a row: its teammates' names, else On or Off, opening Settings › Sharing. */
-export function BotSharingGroup({
+export function BotSharingGroup(props: { bot: Bot; open: (page: BotSettingsPage) => void }) {
+  return useTeamConfig() ? <TeamSharingGroup {...props} /> : <AccountSharingGroup {...props} />
+}
+
+function TeamSharingGroup({ bot, open }: { bot: Bot; open: (page: BotSettingsPage) => void }) {
+  const shared = useLocalSharing(bot.id)
+  const copy = useTeamCopy()
+  return bot.hostId === 'local' ? (
+    <SettingsInsetGroup>
+      <SettingsInsetRow
+        icon={<Users />}
+        title={copy.share}
+        value={shared ? copy.shared : copy.privateBot}
+        page="sharing"
+        onOpen={() => open('sharing')}
+      />
+    </SettingsInsetGroup>
+  ) : null
+}
+
+function AccountSharingGroup({
   bot,
   open
 }: {

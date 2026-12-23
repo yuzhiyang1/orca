@@ -1,6 +1,6 @@
-import { missingText } from './bot-group-pick-copy'
+import { GroupDestination, useTeamRoster } from './TeamGroupRoster'
+import { missingText, suggestGroupName } from './bot-group-pick-copy'
 import { botErrorText } from './bot-presentation'
-import { translate } from '@/i18n/i18n'
 import { botRefKey } from '@/lib/bot-hosts'
 import { callBotGroupRpc } from '@/lib/bot-group-rpc'
 import { useTranslate } from '@/i18n/use-translate'
@@ -10,12 +10,11 @@ import {
   type BotDialogDismissRef
 } from './bot-dialog-layout'
 import { useImperativeHandle, useRef, useMemo, useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { BotGroupDialogFooter } from './BotGroupDialogFooter'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
@@ -25,10 +24,13 @@ import { useBots } from '@/lib/bot-catalog'
 import { refreshBotGroups } from '@/lib/bot-group-list'
 import { openCreatedBotGroup } from './bot-create-open'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
-import { sliceAtCodeUnitLimit } from '../../../../shared/text/surrogate-safe-text-slice'
 import type { Bot } from '../../../../shared/bot-types'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
-import { BotGroupMemberHostGroup, BotGroupMemberRow } from './BotGroupMemberRow'
+import {
+  BotGroupMemberHints,
+  BotGroupMemberHostGroup,
+  BotGroupMemberRow
+} from './BotGroupMemberRow'
 import { useBotPurposes } from './use-bot-purposes'
 import { BotNameSuggestion, takeSuggestionOnTab } from './BotNameSuggestion'
 import {
@@ -49,11 +51,9 @@ import {
 import {
   BOT_GROUP_NAME_MAX_LENGTH,
   botGroupMissing,
-  botGroupNameSuggestion,
   botGroupPickOrder,
   botGroupUnchanged
 } from '../../../../shared/bots/bot-group-pick'
-import { useBotGroupDelete } from './use-bot-group-delete'
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 
 export function BotGroupMembersDialog({
@@ -69,6 +69,10 @@ export function BotGroupMembersDialog({
   onClose: () => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const teamRoster = useTeamRoster()
+  const [localOnly, setLocalOnly] = useState(false)
+  const canChoose = !!teamRoster.config && !group && !availableBots
+  const team = canChoose && !localOnly
   const allListedBots = useBots()
   const listedBots = availableBots ?? allListedBots
   // A room on this computer can also hold bots on paired computers; a paired server's room holds
@@ -96,7 +100,6 @@ export function BotGroupMembersDialog({
   const purposes = useBotPurposes()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const deleteGroup = useBotGroupDelete()
   const defaultKey =
     group?.replyMode.kind === 'bot'
       ? botRefKey({ hostId: group.hostId, id: group.replyMode.botId })
@@ -110,18 +113,32 @@ export function BotGroupMembersDialog({
   const hostedHere = group ? group.hostId === LOCAL_EXECUTION_HOST_ID : pickHosts.size > 1
   const needsLocal =
     canMix && hostedHere && order.length > 0 && !pickHosts.has(LOCAL_EXECUTION_HOST_ID)
-  const suggestion = name ? null : suggestGroupName(picked.map((bot) => bot.name))
-  const missing = needsLocal
-    ? group
-      ? t('bots.groups.needsLocalBot', 'This group needs at least one bot on this computer.')
-      : t('bots.groups.pickLocalBot', 'Pick a bot on this computer')
-    : missingText(botGroupMissing(order.length, name, group !== undefined))
+  const suggestion = name
+    ? null
+    : suggestGroupName(
+        team
+          ? teamRoster.choices
+              .filter((person) => selected.includes(person.actorId))
+              .map((person) => person.displayName)
+          : picked.map((bot) => bot.name)
+      )
+  const missing = team
+    ? name.trim() && teamRoster.valid(selected)
+      ? null
+      : ''
+    : needsLocal
+      ? group
+        ? t('bots.groups.needsLocalBot', 'This group needs at least one bot on this computer.')
+        : t('bots.groups.pickLocalBot', 'Pick a bot on this computer')
+      : missingText(botGroupMissing(order.length, name, group !== undefined))
   // Editing saves only a real change: a new name, or other members or order.
   const unchanged =
     group !== undefined && botGroupUnchanged({ name: group.name, botIds: savedKeys }, name, order)
   const shownBots = filterByName(allBots, query, (bot) => bot.name)
   // Keep the controls from moving mid-click after the user has interacted with search.
-  const showFilter = allBots.length > FILTER_FROM || (!group && (query !== '' || filterUsed))
+  const showFilter =
+    (team ? teamRoster.choices : allBots).length > FILTER_FROM ||
+    (!group && (query !== '' || filterUsed))
   const noMatches = shownBots.length === 0 && query.trim() !== ''
   // Keep each row under the same parent when a computer appears or goes offline.
   const shownByHost = group ? null : Map.groupBy(shownBots, (bot) => bot.hostId)
@@ -173,11 +190,16 @@ export function BotGroupMembersDialog({
     )
   }
   const save = async () => {
-    if (saving || missing || unchanged) {
+    if (saving || missing !== null || unchanged) {
       return
     }
     setSaving(true)
     try {
+      if (team) {
+        await teamRoster.create(name.trim(), selected)
+        onClose()
+        return
+      }
       // A group whose bots share a computer lives there; one spanning computers lives here.
       const spans = pickHosts.size > 1 || (group?.remoteMembers?.length ?? 0) > 0
       const host = group ?? (spans ? { hostId: LOCAL_EXECUTION_HOST_ID } : picked[0])
@@ -203,28 +225,10 @@ export function BotGroupMembersDialog({
         openCreatedBotGroup(saved)
       }
     } catch (error) {
-      setError(botErrorText(error))
+      setError(team ? teamRoster.copy.notConfirmed : botErrorText(error))
       setSaving(false)
     }
   }
-  const actions = (
-    <>
-      <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
-        {t('bots.groups.cancel', 'Cancel')}
-      </Button>
-      <Button
-        size="sm"
-        onClick={() => void save()}
-        disabled={saving || missing !== null || unchanged}
-      >
-        {saving
-          ? t('bots.groups.saving', 'Saving…')
-          : group
-            ? t('bots.groups.save', 'Save')
-            : t('bots.groups.create', 'Create')}
-      </Button>
-    </>
-  )
   const dismiss = (): void => {
     if (!saving) {
       onClose()
@@ -292,6 +296,18 @@ export function BotGroupMembersDialog({
             }
           >
             <Label id="bot-group-members">{t('bots.groups.members', 'Members')}</Label>
+            {canChoose && (
+              <GroupDestination
+                team={team}
+                disabled={saving}
+                toggle={() => {
+                  setLocalOnly(!localOnly)
+                  setSelected([])
+                  setQuery('')
+                  setError(null)
+                }}
+              />
+            )}
             <span className="text-xs text-muted-foreground tabular-nums">
               {selected.length > 0
                 ? t('bots.groups.picked', '{{count}} picked', { count: selected.length })
@@ -309,38 +325,33 @@ export function BotGroupMembersDialog({
           ) : null}
         </div>
         <BotPickRows role="group" labelledBy="bot-group-members" compact={!group}>
-          {showFilter && noMatches ? (
+          {!team && showFilter && noMatches ? (
             <BotPickNoMatches filterRef={filterRef} onChange={setQuery} />
           ) : null}
-          {shownByHost
-            ? [...shownByHost].map(([hostId, bots]) => (
-                <BotGroupMemberHostGroup
-                  key={hostId}
-                  hostId={hostId}
-                  showLabel={manyHosts}
-                  renderMembers={(hostLabel) => bots.map((bot) => renderMember(bot, hostLabel))}
-                />
-              ))
-            : shownBots.map((bot) => renderMember(bot))}
-        </BotPickRows>
-        {someElsewhere ? (
-          <p id="bot-group-same-computer" className="mt-2 text-xs text-muted-foreground">
-            {canMix
-              ? t(
-                  'bots.groups.pairedComputersOnly',
-                  'Groups can add bots only from paired computers.'
+          {team
+            ? teamRoster.rows(query, selected, saving, (id) =>
+                setSelected(
+                  selected.includes(id) ? selected.filter((key) => key !== id) : [...selected, id]
                 )
-              : t('bots.groups.sameComputer', 'Bots in a group must be on the same computer.')}
-          </p>
-        ) : null}
-        {someRelayedWsl ? (
-          <p id="bot-group-relayed-wsl" className="mt-2 text-xs text-muted-foreground">
-            {t(
-              'bots.groups.relayedWslUnsupported',
-              "Bots on another computer's WSL host can only be in a group with bots on that same host."
-            )}
-          </p>
-        ) : null}
+              )
+            : shownByHost
+              ? [...shownByHost].map(([hostId, bots]) => (
+                  <BotGroupMemberHostGroup
+                    key={hostId}
+                    hostId={hostId}
+                    showLabel={manyHosts}
+                    renderMembers={(hostLabel) => bots.map((bot) => renderMember(bot, hostLabel))}
+                  />
+                ))
+              : shownBots.map((bot) => renderMember(bot))}
+        </BotPickRows>
+        {!team && (
+          <BotGroupMemberHints
+            canMix={canMix}
+            someElsewhere={someElsewhere}
+            someRelayedWsl={someRelayedWsl}
+          />
+        )}
       </div>
       {removedDefault ? (
         <p className="text-xs text-muted-foreground">
@@ -356,33 +367,14 @@ export function BotGroupMembersDialog({
           {error}
         </p>
       ) : null}
-      <DialogFooter
-        className={group ? 'items-center' : 'shrink-0 flex-row flex-wrap items-center justify-end'}
-      >
-        {group ? (
-          <Button
-            variant="ghost-destructive"
-            size="sm"
-            className="mr-auto"
-            disabled={saving}
-            onClick={() =>
-              void deleteGroup(group).then((deleted) => {
-                if (deleted) {
-                  onClose()
-                }
-              })
-            }
-          >
-            {t('bots.groups.deleteGroup', 'Delete group')}
-          </Button>
-        ) : null}
-        {missing ? <span className="mr-auto text-xs text-muted-foreground">{missing}</span> : null}
-        {group ? (
-          actions
-        ) : (
-          <div className="ml-auto flex max-w-full items-center gap-2">{actions}</div>
-        )}
-      </DialogFooter>
+      <BotGroupDialogFooter
+        group={group}
+        missing={missing}
+        saving={saving}
+        unchanged={unchanged}
+        save={save}
+        onClose={onClose}
+      />
     </>
   )
   if (dismissRef) {
@@ -395,17 +387,4 @@ export function BotGroupMembersDialog({
   )
 }
 
-/** The shared suggestion, in this client's words. */
-export function suggestGroupName(names: readonly string[]): string | null {
-  const suggestion = botGroupNameSuggestion(names)
-  if (!suggestion) {
-    return null
-  }
-  const text =
-    suggestion.key === 'suggestTwo'
-      ? translate('bots.groups.suggestTwo', '{{a}} & {{b}}', suggestion.values)
-      : suggestion.key === 'suggestThree'
-        ? translate('bots.groups.suggestThree', '{{a}}, {{b}} & {{c}}', suggestion.values)
-        : translate('bots.groups.suggestMore', '{{a}}, {{b}} & {{count}} more', suggestion.values)
-  return sliceAtCodeUnitLimit(text, BOT_GROUP_NAME_MAX_LENGTH)
-}
+export { suggestGroupName } from './bot-group-pick-copy'

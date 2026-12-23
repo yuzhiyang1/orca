@@ -209,7 +209,7 @@ export class BotController {
   }
 
   /** A hidden home for a bot group, made as a bot's is: `<bots root>/group-<slug>` in Bots. */
-  createGroupHome(name: string, agent: Bot['agent']) {
+  createGroupHome(name: string, agent?: Bot['agent']) {
     return this.serialize(() =>
       makeBotsHome(
         this.deps,

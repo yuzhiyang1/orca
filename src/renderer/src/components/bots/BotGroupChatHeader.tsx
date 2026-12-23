@@ -13,23 +13,43 @@ export function BotGroupChatHeader({
 }): React.JSX.Element {
   const members = useBotGroupMembers(group)
   return (
+    <GroupChatHeading
+      title={title}
+      picture={
+        members.length ? (
+          <BotGroupFaces
+            faces={botGroupFaces(members, botRefKey)}
+            slot={24}
+            className="size-pane-card-header"
+          />
+        ) : null
+      }
+    />
+  )
+}
+
+export function GroupChatHeading({
+  title,
+  picture,
+  children
+}: {
+  title: string
+  picture?: React.ReactNode
+  children?: React.ReactNode
+}) {
+  return (
     <header
       data-bot-group-header=""
       className="@container/bot-chat-header relative flex h-10 shrink-0 items-center justify-center gap-1.5 px-2 [@container(height<15rem)]:h-8"
     >
-      {members.length ? (
-        <BotGroupFaces
-          faces={botGroupFaces(members, botRefKey)}
-          slot={24}
-          className="size-pane-card-header"
-        />
-      ) : null}
+      {picture}
       <h2
         className="truncate text-[length:min(var(--text-sm),var(--chat-ui-size))] font-medium text-chat-foreground @max-[20rem]/bot-chat-header:text-xs"
         title={title}
       >
         {title}
       </h2>
+      {children}
     </header>
   )
 }

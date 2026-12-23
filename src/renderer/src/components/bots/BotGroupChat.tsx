@@ -1,3 +1,4 @@
+import { TeamGroupChat } from './TeamGroupChat'
 import { BotGroupStart } from './BotGroupChatStart'
 import { botTarget, callBotRpc } from '@/lib/bot-hosts'
 import { botGroupReplyDraft } from '../../../../shared/bots/bot-group-mentions'
@@ -55,18 +56,28 @@ import type { NativeChatComposerHandle } from '../native-chat/composer/native-ch
 const GroupComposer = memo(NativeChatComposer)
 const EMPTY_MESSAGES: BotGroupMessage[] = []
 
-export function BotGroupChat({
-  roomId,
-  tabId,
-  isVisible,
-  isFocusedGroup
-}: {
+export function BotGroupChat(props: GroupChatProps) {
+  return props.roomId.startsWith('team:') ? (
+    <TeamGroupChat key={props.roomId} {...props} />
+  ) : (
+    <LocalGroupChat {...props} />
+  )
+}
+
+export type GroupChatProps = {
   /** The room tab's entity: the group's id, or one of its threads'. */
   roomId: string
   tabId: string
   isVisible: boolean
   isFocusedGroup: boolean
-}): React.JSX.Element {
+}
+
+function LocalGroupChat({
+  roomId,
+  tabId,
+  isVisible,
+  isFocusedGroup
+}: GroupChatProps): React.JSX.Element {
   const t = useTranslate()
   const groups = useBotGroups()
   const place = findBotGroupRoom(groups, roomId)

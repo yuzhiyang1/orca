@@ -104,3 +104,37 @@ export function BotGroupMemberHostGroup({
     </div>
   )
 }
+
+export function BotGroupMemberHints({
+  canMix,
+  someElsewhere,
+  someRelayedWsl
+}: {
+  canMix: boolean
+  someElsewhere: boolean
+  someRelayedWsl: boolean
+}) {
+  const t = useTranslate()
+  return (
+    <>
+      {someElsewhere ? (
+        <p id="bot-group-same-computer" className="mt-2 text-xs text-muted-foreground">
+          {canMix
+            ? t(
+                'bots.groups.pairedComputersOnly',
+                'Groups can add bots only from paired computers.'
+              )
+            : t('bots.groups.sameComputer', 'Bots in a group must be on the same computer.')}
+        </p>
+      ) : null}
+      {someRelayedWsl ? (
+        <p id="bot-group-relayed-wsl" className="mt-2 text-xs text-muted-foreground">
+          {t(
+            'bots.groups.relayedWslUnsupported',
+            "Bots on another computer's WSL host can only be in a group with bots on that same host."
+          )}
+        </p>
+      ) : null}
+    </>
+  )
+}

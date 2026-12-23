@@ -33,7 +33,7 @@ import {
   settlePendingDecision
 } from './bot-group-pending-post'
 
-const NO_OPTIONS: NativeChatStructuredComposerTransport['optionsSurface'] = {
+export const NO_OPTIONS: NativeChatStructuredComposerTransport['optionsSurface'] = {
   getSnapshot: () => [],
   subscribe: () => () => {},
   setOption: async () => ({ snapshot: [] }),

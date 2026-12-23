@@ -76,6 +76,7 @@ export type ClientConfig = { url: string; memberId: string }
 export type TeamActions = {
   directory: { input: null; output: Directory }
   shareLocal: { input: { localBotId: string; shared: boolean }; output: void }
+  roomHome: { input: { roomId: string }; output: { folderWorkspaceId: string } }
   rooms: { input: null; output: { rooms: Room[] } }
   room: { input: { roomId: string }; output: Room }
   create: {

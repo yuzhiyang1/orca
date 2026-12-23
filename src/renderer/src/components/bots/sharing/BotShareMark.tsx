@@ -1,3 +1,5 @@
+import { useLocalSharing } from '@/components/team/team-catalog'
+import { useTeamCopy } from '@/components/team/team-copy'
 import { Users } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
@@ -13,6 +15,11 @@ export function useBotShareLine(bot: Bot): string | null {
   const t = useTranslate()
   const sharedHost = useSharedBotHostOf(bot.hostId)
   const offered = useTeamSharingOffered()
+  const local = useLocalSharing(bot.id)
+  const copy = useTeamCopy()
+  if (bot.hostId === 'local' && local !== undefined) {
+    return local ? t('bots.share.sharedWith', 'Shared with {{names}}', { names: copy.team }) : null
+  }
   if (sharedHost) {
     return t('bots.share.sharedBy', 'Shared by {{name}}', { name: sharedHost.ownerName })
   }

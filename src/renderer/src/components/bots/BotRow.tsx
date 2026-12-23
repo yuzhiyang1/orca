@@ -120,7 +120,7 @@ export function BotRow({
     }
     openBotFromSidebar(bot, onOpen)
   }
-  const { sharing, setSharing, sharingOffered } = useBotPanelSharing()
+  const { sharing, setSharing, sharingOffered } = useBotPanelSharing(bot)
   return (
     <>
       <BotSidebarRow

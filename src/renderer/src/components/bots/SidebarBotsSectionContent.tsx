@@ -1,3 +1,5 @@
+import { useTeamConfig } from '../team/team-catalog'
+import { TeamRoomRows } from './TeamRoomRows'
 import { FolderMinus } from 'lucide-react'
 import { BotSidebarFilterHint } from './BotSidebarFilterHint'
 import { useBotSidebarRename } from './use-bot-sidebar-rename'
@@ -75,6 +77,7 @@ export function SidebarBotsSectionContent({
   Entry?: React.ComponentType<React.ComponentProps<typeof BotEntry>>
 }): React.JSX.Element {
   const t = useTranslate()
+  const team = !!useTeamConfig() && !windowScoped
   const hasRequests = useSharedBotRequests(!windowScoped).length > 0 && !windowScoped
   const savedCollapsed = useAppStoreKey('collapsedGroups', (s) => s.has(group.BOTS_GROUP_KEY))
   const activeRoomId = useAppStore(selectActiveBotGroupRoomId)
@@ -235,7 +238,7 @@ export function SidebarBotsSectionContent({
             showSearch={showSearch}
             newMenuOpen={newMenuOpen}
             onNewMenuOpenChange={setNewMenuOpen}
-            canCreateGroup={bots.length >= 2}
+            canCreateGroup={team || bots.length >= 2}
             onNewBot={openNewBot}
             onImport={() => setCreation('import')}
             onNewGroup={() => setEditingGroup('new')}
@@ -262,7 +265,8 @@ export function SidebarBotsSectionContent({
               className={cn(
                 'bot-sidebar-scrollbar relative flex min-h-0 flex-col overflow-y-auto overscroll-y-contain [overflow-anchor:none]',
                 windowScoped && 'flex-1',
-                (rows.length > 0 || hasRequests || unresolvedClaims.length > 0) && 'pb-1 px-1',
+                (team || rows.length > 0 || hasRequests || unresolvedClaims.length > 0) &&
+                  'pb-1 px-1',
                 collapsed && 'hidden'
               )}
             >
@@ -274,7 +278,7 @@ export function SidebarBotsSectionContent({
                   {hasEntries && !arranged.length && (
                     <BotSidebarFilterHint focusRef={search.buttonRef} />
                   )}
-                  {!hasEntries && !hasRequests && !windowScoped && knownNoBot && (
+                  {!team && !hasEntries && !hasRequests && !windowScoped && knownNoBot && (
                     <SidebarBotsEmptyState onNewBot={openNewBot} />
                   )}
                   {rows.length > 0 ? (
@@ -374,6 +378,7 @@ export function SidebarBotsSectionContent({
                       bot={bot}
                     />
                   ))}
+                  {team && <TeamRoomRows active={activeRoomId} />}
                   {showNoFolder && (
                     <div
                       data-bot-no-folder=""

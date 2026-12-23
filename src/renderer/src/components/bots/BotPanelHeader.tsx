@@ -259,7 +259,7 @@ function BotPanelHeaderActions({
 }): React.JSX.Element {
   const t = useTranslate()
   const moreLabel = t('bots.panel.more', 'More')
-  const { sharing, setSharing, sharingOffered } = useBotPanelSharing()
+  const { sharing, setSharing, sharingOffered } = useBotPanelSharing(bot)
   return (
     <>
       <Tooltip>

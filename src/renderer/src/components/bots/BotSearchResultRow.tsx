@@ -1,6 +1,7 @@
 import React, { memo, useMemo, useState } from 'react'
 import { CornerDownLeft } from 'lucide-react'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { useTeamConfig } from '@/components/team/team-catalog'
 import { useTeamSharingOffered } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { useBotWorkspaceActivityStatus } from './use-bot-home-status'
 import { BOT_SIDEBAR_ROW_CLASS_NAME } from './BotSidebarRow'
@@ -61,7 +62,9 @@ export function useBotSearchMenuActions({
   onManageGroupMembers: (group: BotGroup) => void
 }): { menuActions: BotSearchResultMenuActions; shareDialog: React.JSX.Element | null } {
   const [sharingBotKey, setSharingBotKey] = useState<string | null>(null)
-  const sharingOffered = useTeamSharingOffered()
+  const cloud = useTeamSharingOffered()
+  const team = useTeamConfig()
+  const sharingOffered = !!team || cloud
   const sharingBot =
     sharingOffered && sharingBotKey !== null
       ? (bots.find((bot) => botSidebarEntryKey(bot) === sharingBotKey) ?? null)
@@ -125,6 +128,7 @@ export const BotSearchResultRow = memo(function BotSearchResultRow({
   menuActions: BotSearchResultMenuActions
 }): React.JSX.Element {
   const t = useTranslate()
+  const team = useTeamConfig()
   const ownershipIndex = useWindowOwnershipIndex()
   const { entry, nameRanges, purpose } = match
   const menuWindowKey = getSidebarWorkspaceMarkerWindowKey(
@@ -250,7 +254,7 @@ export const BotSearchResultRow = memo(function BotSearchResultRow({
             windowKey={menuWindowKey}
             onRename={() => menuActions.onRename(entry.id)}
             onShare={
-              menuActions.onShareBot
+              menuActions.onShareBot && (!team || entry.bot.hostId === 'local')
                 ? () => menuActions.onShareBot?.(botSidebarEntryKey(entry.bot))
                 : undefined
             }

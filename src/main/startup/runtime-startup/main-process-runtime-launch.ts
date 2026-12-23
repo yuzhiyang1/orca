@@ -245,7 +245,7 @@ export async function initializeMainProcessRuntimeLaunch(
   }
   state.serveOptions = serveOptions
   if (!serveOptions) {
-    registerTeamClient()
+    registerTeamClient(runtime)
   }
   installCloudSessionShutdownFlush()
   const runtimeRpc = installRuntimeRpc(runtime, serveOptions)

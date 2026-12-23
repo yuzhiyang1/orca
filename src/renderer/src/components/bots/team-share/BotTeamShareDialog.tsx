@@ -1,3 +1,4 @@
+import type { TeamAccess } from './use-team-access'
 // Share an agent with people: a shortcut to the same people list Settings › Sharing draws. The caller
 // owns the people, the picks and the search (useBotTeamShareList); this draws them. Share and a
 // person's remove confirm in place: the same box swaps its content, its top edge held still.
@@ -21,16 +22,7 @@ import type { RemovableTeammate } from './use-remove-teammate-access'
 // Give access is the list's own ask (`giveAsk`), so no way of sharing skips it.
 type Step = { kind: 'form' } | { kind: 'remove'; person: RemovableTeammate }
 
-export function BotTeamShareDialog({
-  bot,
-  hostName,
-  onClose,
-  onShared,
-  sharing = false,
-  othersListed,
-  removal,
-  ...list
-}: Omit<BotTeamShareList, 'sharing'> & {
+type AccountProps = Omit<BotTeamShareList, 'sharing'> & {
   bot: Bot
   /** The computer the agent runs on, named in the footer warning. */
   hostName: string
@@ -39,7 +31,45 @@ export function BotTeamShareDialog({
   onClose: () => void
   /** Closes after Give access, with nothing left to ask about. */
   onShared: () => void
-}): React.JSX.Element {
+}
+
+export function BotTeamShareDialog(props: AccountProps | { bot: Bot; team: TeamAccess }) {
+  return 'team' in props ? (
+    <ShareWindow shown={props.team.confirming ? 'confirm' : 'form'} dismiss={props.team.back}>
+      {props.team.confirming ? (
+        <StepFrame
+          tile
+          title={props.team.action}
+          subtitle={props.bot.name}
+          busy={props.team.busy}
+          confirmLabel={props.team.confirmLabel}
+          onBack={props.team.back}
+          onConfirm={props.team.confirm}
+        >
+          <DialogDescription>{props.team.warning}</DialogDescription>
+        </StepFrame>
+      ) : (
+        <>
+          <ShareHeading bot={props.bot} />
+          {props.team.form}
+        </>
+      )}
+    </ShareWindow>
+  ) : (
+    <AccountShareDialog {...props} />
+  )
+}
+
+function AccountShareDialog({
+  bot,
+  hostName,
+  onClose,
+  onShared,
+  sharing = false,
+  othersListed,
+  removal,
+  ...list
+}: AccountProps): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const [step, setStep] = useState<Step>({ kind: 'form' })
@@ -116,6 +146,62 @@ export function BotTeamShareDialog({
     return shared
   }
   return (
+    <ShareWindow
+      dismiss={dismiss}
+      shown={shown}
+      inputRef={inputRef}
+      contentRef={contentRef}
+      pinnedTop={pinnedTop}
+    >
+      {list.giveAsk ? (
+        <GiveAccessStep
+          agent={bot.name}
+          names={list.giveAsk}
+          sharing={sharing}
+          onBack={() => list.answerGive(false)}
+          onGive={() => list.answerGive(true)}
+        />
+      ) : step.kind === 'form' ? (
+        <ShareForm
+          bot={bot}
+          hostName={hostName}
+          othersListed={othersListed}
+          sharing={sharing}
+          inputRef={inputRef}
+          list={{ ...list, onRemove, onShareAgain: shareAgain }}
+          onDone={onClose}
+          onShare={() => void share()}
+        />
+      ) : (
+        <RemoveAccessStep
+          copy={removal.copy(step.person)}
+          onBack={() => go({ kind: 'form' })}
+          onRemove={(dontAskAgain) => {
+            go({ kind: 'form' })
+            void removal.remove(step.person, dontAskAgain)
+          }}
+        />
+      )}
+    </ShareWindow>
+  )
+}
+
+function ShareWindow({
+  dismiss,
+  shown,
+  inputRef,
+  contentRef,
+  pinnedTop = null,
+  children
+}: {
+  dismiss: () => void
+  shown: string
+  inputRef?: React.RefObject<HTMLInputElement | null>
+  contentRef?: React.RefObject<HTMLDivElement | null>
+  pinnedTop?: number | null
+  children: React.ReactNode
+}) {
+  return (
     <Dialog open onOpenChange={(next) => !next && dismiss()}>
       <DialogContent
         ref={contentRef}
@@ -134,6 +220,9 @@ export function BotTeamShareDialog({
         aria-describedby={undefined}
         // The field, not a chip's ✕, takes focus on open.
         onOpenAutoFocus={(event) => {
+          if (!inputRef) {
+            return
+          }
           event.preventDefault()
           inputRef.current?.focus()
         }}
@@ -147,38 +236,24 @@ export function BotTeamShareDialog({
             pinnedTop !== null && 'animate-in fade-in-0 duration-200'
           )}
         >
-          {list.giveAsk ? (
-            <GiveAccessStep
-              agent={bot.name}
-              names={list.giveAsk}
-              sharing={sharing}
-              onBack={() => list.answerGive(false)}
-              onGive={() => list.answerGive(true)}
-            />
-          ) : step.kind === 'form' ? (
-            <ShareForm
-              bot={bot}
-              hostName={hostName}
-              othersListed={othersListed}
-              sharing={sharing}
-              inputRef={inputRef}
-              list={{ ...list, onRemove, onShareAgain: shareAgain }}
-              onDone={onClose}
-              onShare={() => void share()}
-            />
-          ) : (
-            <RemoveAccessStep
-              copy={removal.copy(step.person)}
-              onBack={() => go({ kind: 'form' })}
-              onRemove={(dontAskAgain) => {
-                go({ kind: 'form' })
-                void removal.remove(step.person, dontAskAgain)
-              }}
-            />
-          )}
+          {children}
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ShareHeading({ bot }: { bot: Bot }) {
+  const t = useTranslate()
+  return (
+    <div className="flex items-center gap-3 px-6 pt-6 pr-12">
+      <BotAvatar bot={bot} className="size-9 rounded-[9px] text-base" />
+      <DialogTitle className="min-w-0">
+        <span className="block truncate">
+          {t('bots.teamShare.title', 'Share {{name}}', { name: bot.name })}
+        </span>
+      </DialogTitle>
+    </div>
   )
 }
 
@@ -204,14 +279,7 @@ function ShareForm({
   const t = useTranslate()
   return (
     <>
-      <div className="flex items-center gap-3 px-6 pt-6 pr-12">
-        <BotAvatar bot={bot} className="size-9 rounded-[9px] text-base" />
-        <DialogTitle className="min-w-0">
-          <span className="block truncate">
-            {t('bots.teamShare.title', 'Share {{name}}', { name: bot.name })}
-          </span>
-        </DialogTitle>
-      </div>
+      <ShareHeading bot={bot} />
       <div className="flex items-center gap-2 px-6 pt-4">
         <TeamShareAddField {...list} inputRef={inputRef} focusedOnOpen />
       </div>

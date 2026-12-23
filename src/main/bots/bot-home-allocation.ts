@@ -62,7 +62,7 @@ export async function makeBotsHome(
   store: HomeStore,
   slug: string,
   name: string,
-  agent: Bot['agent'],
+  agent: Bot['agent'] | undefined,
   fill: (path: string, folder: string) => Promise<void> = async () => {},
   fixedFolder = false
 ): Promise<HomeRecord> {

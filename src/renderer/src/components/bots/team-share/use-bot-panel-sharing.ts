@@ -1,3 +1,4 @@
+import { useTeamConfig } from '@/components/team/team-catalog'
 import { useState } from 'react'
 import { useTeamSharingOffered } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 
@@ -5,13 +6,15 @@ export type BotPanelSharing = 'people' | 'copy' | null
 
 /** Which sharing flow the agent's panel has open. Share… closes for good once the cloud stops
  *  taking shares, so it never reopens on its own when the cloud takes them again. */
-export function useBotPanelSharing(): {
+export function useBotPanelSharing(bot?: { hostId: string }): {
   sharing: BotPanelSharing
   setSharing: (next: BotPanelSharing) => void
   sharingOffered: boolean
 } {
   const [sharing, setSharing] = useState<BotPanelSharing>(null)
-  const sharingOffered = useTeamSharingOffered()
+  const cloud = useTeamSharingOffered()
+  const team = useTeamConfig()
+  const sharingOffered = team ? bot?.hostId === 'local' : cloud
   if (!sharingOffered && sharing === 'people') {
     setSharing(null)
   }

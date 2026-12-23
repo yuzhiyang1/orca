@@ -128,7 +128,7 @@ export class BotGroupRoomUnavailableError extends Error {
 
 /** Opens one room of the group, the original or a thread, focusing its tab or adding it. */
 export async function openBotGroupRoom(
-  group: BotGroup,
+  group: Pick<BotGroup, 'hostId' | 'folderWorkspaceId' | 'name'>,
   roomId: string,
   label: string,
   current?: () => boolean,

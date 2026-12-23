@@ -48,6 +48,8 @@ import {
 } from '../bot-settings-row-states'
 import { useBotTools } from '../bot-tool-checks'
 import { useDeleteBot } from '../use-delete-bot'
+import { useTeamConfig } from '@/components/team/team-catalog'
+import { BotTeamShareDialogHost } from '../team-share/BotTeamShareDialogHost'
 import { useTeamSharingOffered } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { BotShareFlow } from '../sharing/BotShareFlow'
 import { BotSharedFromLine } from './BotSharedFromLine'
@@ -288,12 +290,14 @@ export function BotSettingsRoot({
   const deleteBot = useDeleteBot(bot)
   const controlsOff = useContext(SettingsControlsOffContext)
   const shareLabel = t('bots.settingsView.shareAction', 'Share')
+  const team = useTeamConfig()
   const sharingOffered = useTeamSharingOffered()
+  const ShareDialog = team ? BotTeamShareDialogHost : BotShareFlow
   const [sharingCopy, setSharingCopy] = useState(false)
   const picture = useBotPictureSetting(bot, update)
   return (
     <>
-      {sharingCopy ? <BotShareFlow bot={bot} onClose={() => setSharingCopy(false)} /> : null}
+      {sharingCopy ? <ShareDialog bot={bot} onClose={() => setSharingCopy(false)} /> : null}
       <div className="rounded-[10px] bg-foreground/[0.035] p-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <fieldset disabled={controlsOff} className="contents">
@@ -325,7 +329,9 @@ export function BotSettingsRoot({
                     className="size-7"
                     aria-label={shareLabel}
                     disabled={controlsOff}
-                    onClick={() => (sharingOffered ? open('sharing') : setSharingCopy(true))}
+                    onClick={() =>
+                      !team && sharingOffered ? open('sharing') : setSharingCopy(true)
+                    }
                   >
                     <Share2 className="size-3.5" />
                   </Button>
@@ -379,7 +385,7 @@ export function BotSettingsRoot({
       </SettingsInsetGroup>
       {home ? <SoulAndMemoryGroup home={home} open={open} /> : null}
       <AccessGroup bot={bot} open={open} />
-      <BotSharingGroup bot={bot} open={open} />
+      <BotSharingGroup bot={bot} open={team ? () => setSharingCopy(true) : open} />
       <NotificationsGroup bot={bot} update={update} />
       <div>
         <Button

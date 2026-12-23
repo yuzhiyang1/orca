@@ -170,8 +170,8 @@ async function startGuest(signal) {
   const guest = await joinTeam(signal)
   if (!guest) return
   console.log(`[2/2] 已连接 ${guest.url}，以${guest.displayName}的身份进入。`)
-  console.log('打开 Bots → 团队协作 → 我的会话 → 支付联调（模拟）。')
-  console.log('在「团队 Agent」的「本机 Bot」里选择要共享的 Bot。重启后需重新共享。')
+  console.log('在 Bots 侧边栏打开「支付联调（模拟）」，输入 @ 选择多个 Bot。')
+  console.log('右键本机 Bot 选择「共享」，用 Bots 旁的 + 新建团队群聊。重启后需重新共享。')
   await runPnpm(['dev'], signal, guestEnv(process.env, guest))
 }
 
@@ -242,9 +242,11 @@ async function start(signal) {
         async openDesktop(ownerId, invites, workspace) {
           const env = desktopEnv(process.env, ownerId, ids, workspace)
           console.log('[4/4] 启动 Orca Team', env.ORCA_DEV_USER_DATA_PATH)
-          console.log('打开 Bots → 团队协作 → 我的会话 → 支付联调（模拟）。')
+          console.log('在 Bots 侧边栏打开「支付联调（模拟）」，输入 @ 选择多个 Bot。')
           if (workspace)
-            console.log('在「团队 Agent」的「本机 Bot」里选择要共享的 Bot。重启后需重新共享。')
+            console.log(
+              '右键本机 Bot 选择「共享」，用 Bots 旁的 + 新建团队群聊。重启后需重新共享。'
+            )
           else console.log(`真实 Bot 白名单：${ids.length} 个。配置文件 ${config}`)
           console.log('请保留此窗口。退出开发版或按 Ctrl+C 可停止本次服务。')
           if (invites) await hostDesktop(signal, env, invites)

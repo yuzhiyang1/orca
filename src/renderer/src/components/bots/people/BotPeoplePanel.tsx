@@ -99,7 +99,7 @@ function teammateOf(
 /** The owner's People: who has access, who was asked, and the Share dialog to add or remove them. */
 function OwnersPeople({ bot }: { bot: Bot }): React.JSX.Element {
   const t = useTranslate()
-  const { sharing, setSharing, sharingOffered } = useBotPanelSharing()
+  const { sharing, setSharing, sharingOffered } = useBotPanelSharing(bot)
   const lastActive = useLastActive(bot)
   const teammates = useMemo(
     () =>

@@ -24,7 +24,7 @@ import {
 /** Where the person rows sit: in the Share dialog, or in a settings inset group. */
 export const TeamShareRowsInset = createContext(false)
 
-function PersonAvatar(): React.JSX.Element {
+export function PersonAvatar(): React.JSX.Element {
   return (
     <span className="size-8 shrink-0">
       <BotOwnerAvatar iconClassName="size-4" />
@@ -47,7 +47,7 @@ function useSubline(person: TeamSharePerson): string {
   }
 }
 
-function RowShell({
+export function RowShell({
   avatar,
   name,
   subline,

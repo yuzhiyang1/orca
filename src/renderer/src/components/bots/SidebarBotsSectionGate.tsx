@@ -1,4 +1,4 @@
-import { TeamEntry } from '@/components/team/TeamEntry'
+import { useTeamConfig } from '../team/team-catalog'
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
 import { LoadingMarker } from '@/components/sidebar/SidebarLoadingStatus'
@@ -91,7 +91,8 @@ export function SidebarBotsSectionGate({
   const groupCount = useBotGroups().length
   const requestCount = useSharedBotRequests().length
   const hasFolders = useSyncExternalStore(subscribeBotFolders, hasBotFolderPreference, () => false)
-  const listed = botCount > 0 || groupCount > 0 || requestCount > 0 || hasFolders
+  const team = useTeamConfig()
+  const listed = !!team || botCount > 0 || groupCount > 0 || requestCount > 0 || hasFolders
   const knownEmpty = useKnownNoBot(!listed) && !listed
   const collapsed = useAppStoreKey('collapsedGroups', (groups) => groups.has(BOTS_GROUP_KEY))
   // Sticky: the full section owns its dialogs and menus, so it never unmounts back to the light one.
@@ -247,7 +248,6 @@ export function SidebarBotsSectionGate({
   )
   return (
     <>
-      <TeamEntry />
       {full ? (
         <Full.WithFallback
           {...props}
