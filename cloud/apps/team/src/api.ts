@@ -44,7 +44,7 @@ const param = (c: Context, key: string) => id.parse(c.req.param(key))
 const userId = (c: Context) => id.parse(c.req.header('X-Member-Id'))
 const requestKey = (c: Context) => id.parse(c.req.header('Idempotency-Key'))
 
-export function desktop(pool: Pool) {
+export function desktop(pool: Pool, workspace?: string) {
   const app = service()
   async function member<T>(
     c: Context,
@@ -70,6 +70,7 @@ export function desktop(pool: Pool) {
     const { maintainer, ...directory } = await member(c, (db, _user, admin) =>
       agents.directory(db, admin)
     )
+    if (workspace) c.header('X-Orca-Team-Workspace', workspace)
     c.header('X-Team-Maintainer', String(maintainer))
     return c.json(directory)
   })
@@ -150,37 +151,79 @@ export function desktop(pool: Pool) {
       })
     )
   )
+  if (workspace) {
+    mountWorker(app, base + '/runner', async (c, work) => {
+      if (c.req.header('X-Orca-Team-Workspace') !== workspace)
+        throw new TeamError('WORKSPACE_MISMATCH', 403)
+      return member(c, (db, user) => work(db, user))
+    })
+  }
   return app
 }
 
-export function internal(pool: Pool) {
-  const app = service()
-  const base = '/internal/v1'
+type WorkerTransaction = <T>(c: Context, work: (db: Db, owner?: string) => Promise<T>) => Promise<T>
+
+function checkHost(owner: string | undefined, hostId: string) {
+  if (owner ? hostId !== `lan:${owner}` : hostId.startsWith('lan:')) {
+    throw new TeamError('WRONG_HOST', 403)
+  }
+}
+
+async function checkRun(db: Db, key: string, owner?: string) {
+  if (!owner) return
+  const result = await db.query(
+    `SELECT 1 FROM runs r JOIN agents a ON r.agent=a.id JOIN hosts h ON a.host=h.id
+      WHERE r.id=$1 AND h.owner_id=$2`,
+    [key, owner]
+  )
+  if (!result.rowCount) throw new TeamError('WRONG_HOST', 403)
+}
+
+function mountWorker(app: Hono, base: string, write: WorkerTransaction) {
   app.post(base + '/heartbeat', async (c) => {
     const body = agents.heartbeat.parse(await c.req.json())
-    return c.json(await transaction(pool, (db) => agents.register(db, body)))
+    return c.json(
+      await write(c, (db, owner) => {
+        checkHost(owner, body.hostId)
+        return agents.register(db, body, owner)
+      })
+    )
   })
   app.post(base + '/claims', async (c) => {
     const body = jobs.claim.parse(await c.req.json())
     return c.json(
-      await transaction(pool, (db) =>
-        once(db, 'claim:' + body.hostId, body.claimId, body, () => jobs.take(db, body))
-      )
+      await write(c, (db, owner) => {
+        checkHost(owner, body.hostId)
+        return once(db, 'claim:' + body.hostId, body.claimId, body, () => jobs.take(db, body))
+      })
     )
   })
   app.post(base + '/runs/:run/progress', async (c) => {
     const body = jobs.progress.parse(await c.req.json())
-    return c.json(await transaction(pool, (db) => jobs.renew(db, param(c, 'run'), body)))
+    const key = param(c, 'run')
+    return c.json(
+      await write(c, async (db, owner) => {
+        await checkRun(db, key, owner)
+        return jobs.renew(db, key, body)
+      })
+    )
   })
   app.post(base + '/runs/:run/finish', async (c) => {
     const key = param(c, 'run'),
       body = jobs.finish.parse(await c.req.json())
     return c.json(
-      await transaction(pool, (db) =>
-        once(db, 'finish:' + key, body.resultId, body, () => jobs.complete(db, key, body))
-      )
+      await write(c, async (db, owner) => {
+        await checkRun(db, key, owner)
+        return once(db, 'finish:' + key, body.resultId, body, () => jobs.complete(db, key, body))
+      })
     )
   })
+}
+
+export function internal(pool: Pool) {
+  const app = service()
+  const base = '/internal/v1'
+  mountWorker(app, base, (_c, work) => transaction(pool, (db) => work(db)))
   app.post(base + '/runs/:run/resolve', async (c) => {
     const key = param(c, 'run'),
       body = jobs.resolve.parse(await c.req.json())

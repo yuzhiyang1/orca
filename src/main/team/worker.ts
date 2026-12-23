@@ -6,10 +6,13 @@ import type { Job } from '../../shared/team/contracts'
 import { request, TeamHttpError } from './http'
 import type { Receipt } from './ledger'
 
-type BotListing = { localBotId: string; displayName: string; provider?: string }
+export type BotListing = { localBotId: string; displayName: string; provider?: string }
 type Phase = 'renew' | 'running' | 'needs_review'
 export type Progress = (phase: Phase) => Promise<void>
+export type WorkerPost = (path: string, body: unknown) => Promise<unknown>
 export type WorkerOptions = {
+  post?: WorkerPost
+  onSync?: (sync: () => Promise<void>) => void
   hostId: string
   list: () => BotListing[]
   execute: (job: Job, signal: AbortSignal, progress: Progress) => Promise<void>
@@ -57,10 +60,11 @@ const claimResult = lazyZodSchema(() => {
       .max(1)
   })
 })
-const base = 'http://127.0.0.1:8788/internal/v1'
-export async function postReceipt(runId: string, receipt: Receipt) {
+const localPost: WorkerPost = (path, body) =>
+  request(`http://127.0.0.1:8788/internal/v1/${path}`, 'POST', body)
+export async function postReceipt(runId: string, receipt: Receipt, post: WorkerPost = localPost) {
   try {
-    await request(`${base}/runs/${runId}/finish`, 'POST', receipt)
+    await post(`runs/${runId}/finish`, receipt)
   } catch (error) {
     if (!(error instanceof TeamHttpError && error.status === 409)) {
       throw error
@@ -71,22 +75,32 @@ export async function postReceipt(runId: string, receipt: Receipt) {
 
 export async function serveJobs(options: WorkerOptions, signal: AbortSignal) {
   const identity = { hostId: options.hostId, instanceId: randomUUID() }
+  const post = options.post ?? localPost
   let ready = false
+  let previous = Promise.resolve()
+  function sync() {
+    const pending = previous.then(async () => {
+      signal.throwIfAborted()
+      const bots = options.list()
+      await post('heartbeat', { ...identity, bots })
+      ready = bots.length > 0
+    })
+    previous = pending.catch(() => {
+      ready = false
+      console.warn('[team] host registration unavailable')
+    })
+    return pending
+  }
+  options.onSync?.(sync)
   async function heartbeat() {
     while (!signal.aborted) {
-      try {
-        await request(`${base}/heartbeat`, 'POST', { ...identity, bots: options.list() })
-        ready = true
-      } catch {
-        ready = false
-        console.warn('[team] host registration unavailable')
-      }
+      await sync().catch(() => undefined)
       await delay(10000, undefined, { signal }).catch(() => undefined)
     }
   }
   async function processJob(job: Job) {
     const progress: Progress = async (phase) => {
-      await request(`${base}/runs/${job.run.runId}/progress`, 'POST', {
+      await post(`runs/${job.run.runId}/progress`, {
         instanceId: identity.instanceId,
         leaseId: job.leaseId,
         phase
@@ -116,7 +130,18 @@ export async function serveJobs(options: WorkerOptions, signal: AbortSignal) {
     void renewLease()
     try {
       if (!options.list().some((bot) => bot.localBotId === job.localBotId)) {
-        throw new Error('Agent no longer available')
+        // Withdrawal may race a claim already in transit. No bot has run yet.
+        await postReceipt(
+          job.run.runId,
+          {
+            leaseId: job.leaseId,
+            resultId: randomUUID(),
+            status: 'failed',
+            reason: 'AGENT_WITHDRAWN'
+          },
+          post
+        )
+        return
       }
       await options.execute(job, timeout, progress)
     } catch {
@@ -132,7 +157,7 @@ export async function serveJobs(options: WorkerOptions, signal: AbortSignal) {
     while (!signal.aborted) {
       if (ready) {
         try {
-          const response = await request(`${base}/claims`, 'POST', {
+          const response = await post('claims', {
             ...identity,
             claimId
           })

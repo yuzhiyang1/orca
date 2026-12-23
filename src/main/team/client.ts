@@ -1,6 +1,7 @@
 import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import type { ClientConfig, Directory } from '../../shared/team/contracts'
 import { request } from './http'
+import type { LanSharing } from './lan-sharing'
 import { z } from 'zod'
 
 const uuid = lazyZodSchema(() => z.uuid())
@@ -10,6 +11,7 @@ const directoryResult = lazyZodSchema(() => {
     humans: z.array(person),
     agents: z.array(
       person.extend({
+        ownerId: uuid.nullish(),
         provider: z.string().nullish(),
         published: z.boolean(),
         online: z.boolean(),
@@ -21,6 +23,10 @@ const directoryResult = lazyZodSchema(() => {
 const clients = lazyZodSchema(() =>
   z.discriminatedUnion('operation', [
     z.object({ operation: z.literal('directory'), input: z.null() }),
+    z.object({
+      operation: z.literal('shareLocal'),
+      input: z.object({ localBotId: z.string().min(1).max(128), shared: z.boolean() })
+    }),
     z.object({ operation: z.literal('rooms'), input: z.null() }),
     z.object({
       operation: z.literal('create'),
@@ -84,8 +90,7 @@ export function readClientConfig(): ClientConfig | null {
   return { url: url.origin, memberId: memberId.data.toLowerCase() }
 }
 
-export async function callTeam(config: ClientConfig, operation: unknown, value: unknown) {
-  const action = clients.parse({ operation, input: value })
+export function teamHeaders(config: ClientConfig) {
   const headers: Record<string, string> = { 'X-Member-Id': config.memberId }
   const invite = process.env.ORCA_TEAM_LAN_INVITE
   if (
@@ -95,6 +100,17 @@ export async function callTeam(config: ClientConfig, operation: unknown, value: 
   ) {
     headers['X-Orca-Team-Invite'] = invite
   }
+  return headers
+}
+
+export async function callTeam(
+  config: ClientConfig,
+  operation: unknown,
+  value: unknown,
+  sharing?: LanSharing
+) {
+  const action = clients.parse({ operation, input: value })
+  const headers = teamHeaders(config)
   function api(path: string, method = 'GET', body?: unknown, key?: string) {
     return request(`${config.url}/v1/${path}`, method, body, {
       ...headers,
@@ -103,6 +119,11 @@ export async function callTeam(config: ClientConfig, operation: unknown, value: 
   }
   const { operation: op, input } = action
   switch (op) {
+    case 'shareLocal':
+      if (!sharing) {
+        throw new Error('NOT_A_LAN_WORKER')
+      }
+      return sharing.change(input.localBotId, input.shared)
     case 'directory': {
       let maintainer = false
       const directory = await request(
@@ -114,7 +135,11 @@ export async function callTeam(config: ClientConfig, operation: unknown, value: 
           maintainer = headers.get('X-Team-Maintainer') === 'true'
         }
       )
-      return { ...directoryResult.parse(directory), maintainer } satisfies Directory
+      return {
+        ...directoryResult.parse(directory),
+        maintainer,
+        ...(sharing ? { localBots: sharing.localBots() } : {})
+      } satisfies Directory
     }
     case 'rooms':
       return api('rooms')

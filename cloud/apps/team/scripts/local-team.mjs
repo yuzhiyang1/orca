@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { getRequestListener } from '@hono/node-server'
 import { desktop, internal } from '../src/api.ts'
 import { initialize, once, transaction } from '../src/db.ts'
-import { setPublished } from '../src/directory.ts'
+import { resetLanHosts, setPublished } from '../src/directory.ts'
 import { sweep } from '../src/jobs.ts'
 import { createRoom, post } from '../src/rooms.ts'
 import { serveJobs } from '../../../../src/main/team/worker.ts'
@@ -50,8 +50,14 @@ async function seedDemo(pool, signal) {
 
 export async function runLocalTeam({ pool, clients, runner, lan, ready, signal, openDesktop }) {
   await initialize(pool, members)
+  const workspace = lan
+    ? await transaction(pool, async (db) => {
+        await resetLanHosts(db)
+        return once(db, 'lan-workspace', ownerId, {}, async () => randomUUID())
+      })
+    : undefined
   ready()
-  const api = desktop(pool)
+  const api = desktop(pool, workspace)
   clients.on('request', getRequestListener(api.fetch))
   if (lan) lan.server.on('request', getRequestListener(guestHandler(lan.invites, api.fetch)))
   runner.on('request', getRequestListener(internal(pool).fetch))
@@ -72,7 +78,7 @@ export async function runLocalTeam({ pool, clients, runner, lan, ready, signal, 
       throw new Error('团队服务未就绪。')
     }
     scope.throwIfAborted()
-    await openDesktop(ownerId, lan?.invites)
+    await openDesktop(ownerId, lan?.invites, workspace)
   } finally {
     clearInterval(timer)
     done.abort()

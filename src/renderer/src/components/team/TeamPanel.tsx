@@ -151,6 +151,43 @@ export default function TeamPanel({ config, onClose }: PanelProps) {
               />
             ) : (
               <section className="scrollbar-sleek overflow-auto p-5">
+                {directory.localBots && (
+                  <div className="mb-6">
+                    <h2 className="font-medium">{copy.localBots}</h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {directory.localBots.length ? copy.localHint : copy.noLocal}
+                    </p>
+                    {directory.localBots.map((bot) => (
+                      <div
+                        key={bot.localBotId}
+                        className="flex flex-wrap items-center gap-3 border-b py-3"
+                      >
+                        <Bot className="size-4" />
+                        <div className="mr-auto min-w-0">
+                          <p className="truncate text-sm font-medium">{bot.displayName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {bot.shared ? copy.shared : copy.privateBot} ·{' '}
+                            {bot.provider && `${bot.provider} · `}
+                            {bot.localBotId.slice(0, 6)}
+                          </p>
+                        </div>
+                        <PublishButton
+                          key={String(bot.shared)}
+                          published={bot.shared}
+                          disabled={busy}
+                          toggle={() =>
+                            void perform(() =>
+                              window.api.team.call('shareLocal', {
+                                localBotId: bot.localBotId,
+                                shared: !bot.shared
+                              })
+                            )
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <h2 className="font-medium">{copy.agents}</h2>
                 <p className="mt-1 mb-4 text-xs text-muted-foreground">{copy.intro}</p>
                 {directory.agents.length === 0 && <p className="text-sm">{copy.empty}</p>}
@@ -169,10 +206,10 @@ export default function TeamPanel({ config, onClose }: PanelProps) {
                         {agent.actorId.slice(0, 6)}
                       </p>
                     </div>
-                    {directory.maintainer && (
+                    {directory.maintainer && !agent.ownerId && (
                       <PublishButton
                         key={agent.revision}
-                        agent={agent}
+                        published={agent.published}
                         disabled={busy}
                         toggle={() => void perform(() => publish(agent))}
                       />
@@ -206,11 +243,11 @@ export default function TeamPanel({ config, onClose }: PanelProps) {
   )
 }
 function PublishButton({
-  agent,
+  published,
   disabled,
   toggle
 }: {
-  agent: Agent
+  published: boolean
   disabled: boolean
   toggle: () => void
 }) {
@@ -220,20 +257,20 @@ function PublishButton({
     return (
       <div className="max-w-60 text-xs">
         <p className="mb-2 text-muted-foreground">
-          {agent.published ? copy.withdrawWarning : copy.shareWarning}
+          {published ? copy.withdrawWarning : copy.shareWarning}
         </p>
         <Button size="xs" variant="ghost" onClick={() => setConfirm(false)}>
           {copy.cancel}
         </Button>
         <Button disabled={disabled} size="xs" onClick={toggle}>
-          {agent.published ? copy.confirmWithdrawal : copy.confirmShare}
+          {published ? copy.confirmWithdrawal : copy.confirmShare}
         </Button>
       </div>
     )
   }
   return (
     <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setConfirm(true)}>
-      {agent.published ? copy.withdraw : copy.share}
+      {published ? copy.withdraw : copy.share}
     </Button>
   )
 }

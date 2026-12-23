@@ -12,16 +12,18 @@ import { terminateProcessTree } from '../../../../config/scripts/development/lau
 const checkout = resolve(import.meta.dirname, '../../../..')
 const pnpm = join(checkout, '.tmp', 'team-pnpm-12.18.0', 'node_modules', 'pnpm', 'pnpm.exe')
 
-export function desktopEnv(env, ownerId, ids) {
+export function desktopEnv(env, ownerId, ids, workspace) {
   return {
     ...env,
     ORCA_DEV_USER_DATA_PATH: join(env.APPDATA, 'orca-dev-team'),
     ORCA_DEV_INSTANCE_LABEL: 'Orca Team',
     ORCA_TEAM_URL: 'http://127.0.0.1:8787',
     ORCA_TEAM_MEMBER_ID: ownerId,
-    ...(ids.length
-      ? { ORCA_TEAM_HOST_ID: 'windows-team-local', ORCA_TEAM_BOT_IDS: ids.join(',') }
-      : {})
+    ...(workspace
+      ? { ORCA_TEAM_LAN_ID: workspace }
+      : ids.length
+        ? { ORCA_TEAM_HOST_ID: 'windows-team-local', ORCA_TEAM_BOT_IDS: ids.join(',') }
+        : {})
   }
 }
 
@@ -32,7 +34,8 @@ export function guestEnv(env, guest) {
     ORCA_DEV_INSTANCE_LABEL: `Orca Team · ${guest.displayName}`,
     ORCA_TEAM_URL: guest.url,
     ORCA_TEAM_MEMBER_ID: guest.memberId,
-    ORCA_TEAM_LAN_INVITE: guest.key
+    ORCA_TEAM_LAN_INVITE: guest.key,
+    ORCA_TEAM_LAN_ID: guest.workspace
   }
 }
 
@@ -162,12 +165,13 @@ export async function withTeamPorts(run, address) {
 }
 
 async function startGuest(signal) {
-  console.log('[1/2] 仅安装桌面依赖。同事端不启动数据库或执行器。')
+  console.log('[1/2] 仅安装桌面依赖。无需安装数据库。')
   await ensureDependencies(signal, true)
   const guest = await joinTeam(signal)
   if (!guest) return
   console.log(`[2/2] 已连接 ${guest.url}，以${guest.displayName}的身份进入。`)
   console.log('打开 Bots → 团队协作 → 我的会话 → 支付联调（模拟）。')
+  console.log('在「团队 Agent」的「本机 Bot」里选择要共享的 Bot。重启后需重新共享。')
   await runPnpm(['dev'], signal, guestEnv(process.env, guest))
 }
 
@@ -192,6 +196,18 @@ ${guest.link}`)
   }
 }
 
+async function botIds(config) {
+  if (!existsSync(config)) await writeFile(config, '', { flag: 'wx' })
+  const ids = (await readFile(config, 'utf8'))
+    .trim()
+    .split(/[,\s]+/)
+    .filter(Boolean)
+  if (ids.length > 200 || ids.some((id) => id.length > 128) || new Set(ids).size !== ids.length) {
+    throw new Error(`请检查 ${config}，只填不重复的本地 Bot ID。`)
+  }
+  return ids
+}
+
 async function start(signal) {
   if (process.platform !== 'win32' || !process.env.LOCALAPPDATA || !process.env.APPDATA) {
     throw new Error('请在 Windows x64 中运行 cloud\\Start-Orca-Team.cmd。')
@@ -204,14 +220,7 @@ async function start(signal) {
   const root = join(process.env.LOCALAPPDATA, 'OrcaTeam', address ? 'lan' : '')
   await mkdir(root, { recursive: true })
   const config = join(root, 'bot-ids.txt')
-  if (!existsSync(config)) await writeFile(config, '', { flag: 'wx' })
-  const ids = (await readFile(config, 'utf8'))
-    .trim()
-    .split(/[,\s]+/)
-    .filter(Boolean)
-  if (ids.length > 200 || ids.some((id) => id.length > 128) || new Set(ids).size !== ids.length) {
-    throw new Error(`请检查 ${config}，只填不重复的本地 Bot ID。`)
-  }
+  const ids = address ? [] : await botIds(config)
   await withTeamPorts(async (ports) => {
     console.log('[1/4] 检查 Orca 开发依赖')
     await ensureDependencies(signal)
@@ -230,11 +239,13 @@ async function start(signal) {
         ...ports,
         pool: database.pool,
         signal,
-        async openDesktop(ownerId, invites) {
-          const env = desktopEnv(process.env, ownerId, ids)
+        async openDesktop(ownerId, invites, workspace) {
+          const env = desktopEnv(process.env, ownerId, ids, workspace)
           console.log('[4/4] 启动 Orca Team', env.ORCA_DEV_USER_DATA_PATH)
           console.log('打开 Bots → 团队协作 → 我的会话 → 支付联调（模拟）。')
-          console.log(`真实 Bot 白名单：${ids.length} 个。配置文件 ${config}`)
+          if (workspace)
+            console.log('在「团队 Agent」的「本机 Bot」里选择要共享的 Bot。重启后需重新共享。')
+          else console.log(`真实 Bot 白名单：${ids.length} 个。配置文件 ${config}`)
           console.log('请保留此窗口。退出开发版或按 Ctrl+C 可停止本次服务。')
           if (invites) await hostDesktop(signal, env, invites)
           else await runPnpm(['dev'], signal, env)

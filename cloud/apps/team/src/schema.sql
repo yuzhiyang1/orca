@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS actors (
 CREATE TABLE IF NOT EXISTS hosts (
   id text PRIMARY KEY, instance uuid NOT NULL, seen timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE hosts ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES actors;
 CREATE TABLE IF NOT EXISTS agents (
   id uuid PRIMARY KEY REFERENCES actors, host text NOT NULL REFERENCES hosts, bot text NOT NULL,
   published boolean NOT NULL DEFAULT false, present boolean NOT NULL DEFAULT true,

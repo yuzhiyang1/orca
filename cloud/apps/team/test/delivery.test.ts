@@ -196,3 +196,110 @@ test(
     )
   }
 )
+
+test(
+  'LAN workers can only advertise, claim and finish their own bots, even with identical local IDs',
+  { skip: !connectionString },
+  async (t) => {
+    const pool = new Pool({ connectionString })
+    t.after(() => pool.end())
+    const alice = randomUUID(),
+      bob = randomUUID(),
+      workspace = randomUUID()
+    await initialize(pool, [
+      { actorId: alice, displayName: 'Alice', maintainer: true },
+      { actorId: bob, displayName: 'Bob' }
+    ])
+    const app = desktop(pool, workspace)
+    const worker = '/v1/runner'
+    function send(user: string, path: string, body?: unknown, team = workspace) {
+      return app.request(path, {
+        method: body ? (path.endsWith('/publication') ? 'PUT' : 'POST') : 'GET',
+        headers: {
+          'content-type': 'application/json',
+          'X-Member-Id': user,
+          'X-Orca-Team-Workspace': team,
+          'Idempotency-Key': randomUUID()
+        },
+        body: body ? JSON.stringify(body) : undefined
+      })
+    }
+    const host = (id: string) => ({ hostId: 'lan:' + id, instanceId: randomUUID() })
+    const a = host(alice),
+      b = host(bob)
+    const bots = [{ localBotId: 'same', displayName: 'Reviewer' }]
+    const beat = worker + '/heartbeat'
+    assert.equal((await send(bob, beat, { ...a, bots })).status, 403)
+    assert.equal((await send(bob, beat, { ...b, bots }, randomUUID())).status, 403)
+    assert.equal((await send(alice, beat, { ...a, bots })).status, 200)
+    assert.equal((await send(bob, beat, { ...b, bots })).status, 200)
+    const directory = async () => (await (await send(bob, '/v1/directory')).json()) as Directory
+    const { agents } = await directory()
+    const one = agents.find((agent) => agent.ownerId === alice)!
+    const two = agents.find((agent) => agent.ownerId === bob)!
+    assert.equal(one.displayName, 'Reviewer · Alice')
+    assert.equal(two.displayName, 'Reviewer · Bob')
+    assert.notEqual(one.actorId, two.actorId)
+    assert.equal(
+      (
+        await send(alice, `/v1/agents/${two.actorId}/publication`, {
+          published: false,
+          expectedRevision: two.revision
+        })
+      ).status,
+      403
+    )
+    const ids = [one.actorId, two.actorId]
+    const room = (await (
+      await send(alice, '/v1/rooms', { kind: 'group', title: 'Both', members: [bob, ...ids] })
+    ).json()) as Room
+    const post = () =>
+      send(bob, `/v1/rooms/${room.roomId}/messages`, {
+        clientMessageId: randomUUID(),
+        text: 'Review',
+        mentionIds: ids
+      })
+    assert.equal((await post()).status, 200)
+    const claim = (user: string, host: typeof a) =>
+      send(user, worker + '/claims', { ...host, claimId: randomUUID() })
+    assert.equal((await claim(bob, a)).status, 403)
+    const job = async (id: string, host: typeof a) =>
+      ((await (await claim(id, host)).json()) as { jobs: Job[] }).jobs[0]!
+    const first = await job(alice, a),
+      second = await job(bob, b)
+    assert.equal(first.run.agentId, one.actorId)
+    assert.equal(second.run.agentId, two.actorId)
+    assert.notEqual(first.sessionKey, second.sessionKey)
+    const path = worker + '/runs/' + first.run.runId
+    const receipt = {
+      leaseId: first.leaseId,
+      resultId: randomUUID(),
+      status: 'succeeded',
+      text: 'OK'
+    }
+    assert.equal(
+      (
+        await send(bob, path + '/progress', {
+          leaseId: first.leaseId,
+          instanceId: a.instanceId,
+          phase: 'running'
+        })
+      ).status,
+      403
+    )
+    assert.equal((await send(bob, path + '/finish', receipt)).status, 403)
+    assert.equal((await send(alice, path + '/finish', receipt)).status, 200)
+    assert.equal((await send(bob, path + '/finish', receipt)).status, 403)
+    assert.equal((await send(bob, path + '/resolve', {})).status, 404)
+    const pending = (await (await post()).json()) as { runs: Run[] }
+    assert.equal((await send(bob, beat, { ...b, bots: [] })).status, 200)
+    const cancelled = pending.runs.find((r) => r.agentId === two.actorId)!
+    assert.equal(
+      ((await (await send(alice, '/v1/runs/' + cancelled.runId)).json()) as Run).status,
+      'cancelled'
+    )
+    assert.equal((await post()).status, 422)
+    assert.ok((await directory()).agents.some((agent) => agent.actorId === one.actorId))
+    assert.ok(!(await directory()).agents.some((agent) => agent.actorId === two.actorId))
+  }
+)

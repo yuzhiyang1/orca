@@ -109,13 +109,17 @@ export async function checkConnection(guest, signal) {
     throw new Error('连不上主机。请检查所选网卡、同事端与主机的网络连通性和 TCP 8787 防火墙规则。')
   })
   if (response.status === 403) throw new Error('邀请无效或已过期，请使用主机本次启动时显示的邀请。')
+  const workspace = response.headers.get('X-Orca-Team-Workspace')
   if (
+    !workspace ||
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(workspace) ||
     !response.ok ||
     response.headers.get('X-Team-Maintainer') !== 'false' ||
     !(await response.json()).humans?.some((person) => person.actorId === guest.memberId)
   ) {
     throw new Error('团队服务尚未就绪或版本不一致，请核对主机地址和版本。')
   }
+  return workspace
 }
 
 export async function joinTeam(signal) {
@@ -124,8 +128,8 @@ export async function joinTeam(signal) {
     if (!text) return null
     try {
       const guest = parseInvitation(text)
-      await checkConnection(guest, signal)
-      return guest
+      const workspace = await checkConnection(guest, signal)
+      return { ...guest, workspace }
     } catch (error) {
       signal.throwIfAborted()
       console.error(error.message)

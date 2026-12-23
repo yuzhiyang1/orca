@@ -1,11 +1,23 @@
 export type Person = { actorId: string; displayName: string }
 export type Agent = Person & {
+  ownerId?: string | null
   provider?: string | null
   published: boolean
   online: boolean
   revision: number
 }
-export type Directory = { humans: Person[]; agents: Agent[]; maintainer: boolean }
+export type LocalBot = {
+  localBotId: string
+  displayName: string
+  provider?: string
+  shared: boolean
+}
+export type Directory = {
+  humans: Person[]
+  agents: Agent[]
+  maintainer: boolean
+  localBots?: LocalBot[]
+}
 export type Room = {
   roomId: string
   title: string
@@ -63,6 +75,7 @@ export type Job = {
 export type ClientConfig = { url: string; memberId: string }
 export type TeamActions = {
   directory: { input: null; output: Directory }
+  shareLocal: { input: { localBotId: string; shared: boolean }; output: void }
   rooms: { input: null; output: { rooms: Room[] } }
   room: { input: { roomId: string }; output: Room }
   create: {

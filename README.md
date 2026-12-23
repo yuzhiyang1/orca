@@ -2,7 +2,7 @@
   <a href="https://orca.dev"><img src="resources/build/icon.png" alt="Orca" width="64" valign="middle" /></a> Orca
 </h1>
 
-> **Windows 团队版试用**　两人联调时，主机双击 [Start-Team-Host.cmd](cloud/Start-Team-Host.cmd)，同事双击 [Start-Team-Client.cmd](cloud/Start-Team-Client.cmd) 并粘贴邀请。单机体验请用 [Start-Orca-Team.cmd](cloud/Start-Orca-Team.cmd)。三个入口都在 `cloud` 目录。[环境要求与联调步骤](cloud/apps/team/README.md)。
+> **Windows 团队版试用**　两人联调时，主机双击 [Start-Team-Host.cmd](cloud/Start-Team-Host.cmd)，同事双击 [Start-Team-Client.cmd](cloud/Start-Team-Client.cmd) 并粘贴邀请。双方均可在「设置 → Bots → 团队协作 → 团队 Agent → 本机 Bot」共享自己的 Bot，再将两个 Bot 拉进同一个群。单机体验请用 [Start-Orca-Team.cmd](cloud/Start-Orca-Team.cmd)。三个入口都在 `cloud` 目录。[环境要求与联调步骤](cloud/apps/team/README.md)。
 
 <p align="center">
   <a href="https://github.com/stablyai/orca"><img src="https://img.shields.io/github/stars/stablyai/orca?style=flat&amp;label=%E2%98%85&amp;color=08C" alt="GitHub stars" /></a>

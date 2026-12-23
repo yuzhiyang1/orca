@@ -4,24 +4,43 @@ import { join } from 'node:path'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { TeamLedger, type Delivery, type Answer } from './ledger'
 import { postReceipt, serveJobs } from './worker'
+import { createLanSharing, type LanSharing } from './lan-sharing'
 import { recover, runTeamTurn } from './turn'
 
-export async function runTeamHost(runtime: OrcaRuntimeService, path: string, signal: AbortSignal) {
-  const hostId = process.env.ORCA_TEAM_HOST_ID?.trim()
+export async function runTeamHost(
+  runtime: OrcaRuntimeService,
+  path: string,
+  signal: AbortSignal,
+  onSharing: (local: LanSharing) => void
+) {
+  const bots = () =>
+    runtime.bots.enabled()
+      ? runtime.bots.list().map((bot) => ({
+          localBotId: bot.id,
+          displayName: bot.name,
+          provider: bot.agent
+        }))
+      : []
+  const lan = process.env.ORCA_TEAM_LAN_ID ? createLanSharing(bots) : undefined
+  const hostId = lan?.hostId ?? process.env.ORCA_TEAM_HOST_ID?.trim()
   const allowed = new Set(
     process.env.ORCA_TEAM_BOT_IDS?.split(',')
       .map((id) => id.trim())
       .filter(Boolean)
   )
-  if (!hostId || !allowed.size || signal.aborted) {
+  if (!hostId || (!lan && !allowed.size) || signal.aborted) {
     return
   }
-  const ledger = new TeamLedger(join(path, 'team-deliveries'))
+  if (lan) {
+    onSharing(lan)
+  }
+  const root = join(path, 'team-deliveries')
+  const ledger = new TeamLedger(lan ? join(root, lan.workspace) : root)
   async function deliver(record: Delivery, scope: AbortSignal) {
     let wait = 1000
     while (!scope.aborted && record.receipt) {
       try {
-        await postReceipt(record.runId, record.receipt)
+        await postReceipt(record.runId, record.receipt, lan?.post)
         await ledger.closeRun(record.runId)
         return
       } catch {
@@ -55,13 +74,9 @@ export async function runTeamHost(runtime: OrcaRuntimeService, path: string, sig
     await serveJobs(
       {
         hostId,
-        list: () =>
-          runtime.bots.enabled()
-            ? runtime.bots
-                .list()
-                .filter((bot) => allowed.has(bot.id))
-                .map((bot) => ({ localBotId: bot.id, displayName: bot.name, provider: bot.agent }))
-            : [],
+        list: lan?.list ?? (() => bots().filter((bot) => allowed.has(bot.localBotId))),
+        post: lan?.post,
+        onSync: lan?.onSync,
         execute: async (job, scope, progress) => {
           const result = await runTeamTurn(runtime, ledger, job, scope, progress)
           const record = await ledger.get(job.run.runId)
