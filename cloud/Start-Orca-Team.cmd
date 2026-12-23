@@ -1,7 +1,10 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0.." || exit /b 1
-title Orca Team - local development
+set "MODE=local"
+if /i "%~1"=="host" set "MODE=host"
+if /i "%~1"=="client" set "MODE=client"
+title Orca Team - %MODE%
 set "ELECTRON_RUN_AS_NODE="
 node -e "const v=process.versions.node.split('.');process.exit(process.arch==='x64' && v[0]==='24' && Number(v[1])>=16 ? 0 : 1)" >nul 2>&1
 if errorlevel 1 (
@@ -18,7 +21,7 @@ if not exist "%TOOLS%\node_modules\pnpm\pnpm.exe" (
   goto failed
 )
 :launch
-node cloud\apps\team\scripts\windows-launch.mjs
+node cloud\apps\team\scripts\windows-launch.mjs %MODE%
 if errorlevel 1 goto failed
 popd
 exit /b 0

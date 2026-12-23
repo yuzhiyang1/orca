@@ -8,13 +8,9 @@ import { sweep } from '../src/jobs.ts'
 import { createRoom, post } from '../src/rooms.ts'
 import { serveJobs } from '../../../../src/main/team/worker.ts'
 import simulator from './demo.cjs'
+import { guestHandler, members } from './lan.mjs'
 
 const { demo } = simulator
-const members = [
-  { actorId: '11111111-1111-4111-8111-111111111111', displayName: '小陈', maintainer: true },
-  { actorId: '22222222-2222-4222-8222-222222222222', displayName: '小王' },
-  { actorId: '33333333-3333-4333-8333-333333333333', displayName: '小李' }
-]
 export const ownerId = members[0].actorId
 
 // One transaction, even if the first launch is interrupted. Never publish a real bot.
@@ -52,10 +48,12 @@ async function seedDemo(pool, signal) {
   throw new Error('模拟执行器未能注册，请退出其他团队版测试进程后重试。')
 }
 
-export async function runLocalTeam({ pool, clients, runner, ready, signal, openDesktop }) {
+export async function runLocalTeam({ pool, clients, runner, lan, ready, signal, openDesktop }) {
   await initialize(pool, members)
   ready()
-  clients.on('request', getRequestListener(desktop(pool).fetch))
+  const api = desktop(pool)
+  clients.on('request', getRequestListener(api.fetch))
+  if (lan) lan.server.on('request', getRequestListener(guestHandler(lan.invites, api.fetch)))
   runner.on('request', getRequestListener(internal(pool).fetch))
   const timer = setInterval(
     () => void transaction(pool, sweep).catch(() => console.warn('Team maintenance failed')),
@@ -74,7 +72,7 @@ export async function runLocalTeam({ pool, clients, runner, ready, signal, openD
       throw new Error('团队服务未就绪。')
     }
     scope.throwIfAborted()
-    await openDesktop(ownerId)
+    await openDesktop(ownerId, lan?.invites)
   } finally {
     clearInterval(timer)
     done.abort()

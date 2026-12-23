@@ -73,9 +73,9 @@ const NON_UNIT_TEST_RUNNERS = [
   {
     name: 'cloud team (pnpm -C cloud --filter @orca-cloud/team test)',
     manual: true,
-    include: ['cloud/apps/team/test/*.test.ts'],
+    include: ['cloud/apps/team/test/*.test.ts', 'cloud/apps/team/test/*.test.mjs'],
     sources: ['cloud/apps/team/package.json'],
-    mirrors: ['node --import tsx --test test/*.test.ts']
+    mirrors: ['node --import tsx --test test/*.test.ts test/*.test.mjs']
   },
   ...['push', 'relay'].map((app) => ({
     name: `cloud ${app}`,

@@ -86,9 +86,18 @@ export function readClientConfig(): ClientConfig | null {
 
 export async function callTeam(config: ClientConfig, operation: unknown, value: unknown) {
   const action = clients.parse({ operation, input: value })
+  const headers: Record<string, string> = { 'X-Member-Id': config.memberId }
+  const invite = process.env.ORCA_TEAM_LAN_INVITE
+  if (
+    invite &&
+    config.url === process.env.ORCA_TEAM_URL &&
+    config.memberId === process.env.ORCA_TEAM_MEMBER_ID
+  ) {
+    headers['X-Orca-Team-Invite'] = invite
+  }
   function api(path: string, method = 'GET', body?: unknown, key?: string) {
     return request(`${config.url}/v1/${path}`, method, body, {
-      'X-Member-Id': config.memberId,
+      ...headers,
       ...(key ? { 'Idempotency-Key': key } : {})
     })
   }
@@ -100,7 +109,7 @@ export async function callTeam(config: ClientConfig, operation: unknown, value: 
         `${config.url}/v1/directory`,
         'GET',
         undefined,
-        { 'X-Member-Id': config.memberId },
+        headers,
         (headers) => {
           maintainer = headers.get('X-Team-Maintainer') === 'true'
         }

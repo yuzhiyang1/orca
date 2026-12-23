@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { chooseAddress, invitations, joinTeam } from './lan.mjs'
 import { terminateProcessTree } from '../../../../config/scripts/development/launch/dev-launcher-shutdown.mjs'
 
 const checkout = resolve(import.meta.dirname, '../../../..')
@@ -21,6 +22,17 @@ export function desktopEnv(env, ownerId, ids) {
     ...(ids.length
       ? { ORCA_TEAM_HOST_ID: 'windows-team-local', ORCA_TEAM_BOT_IDS: ids.join(',') }
       : {})
+  }
+}
+
+export function guestEnv(env, guest) {
+  return {
+    ...env,
+    ORCA_DEV_USER_DATA_PATH: join(env.APPDATA, `orca-dev-team-client-${guest.slot}`),
+    ORCA_DEV_INSTANCE_LABEL: `Orca Team · ${guest.displayName}`,
+    ORCA_TEAM_URL: guest.url,
+    ORCA_TEAM_MEMBER_ID: guest.memberId,
+    ORCA_TEAM_LAN_INVITE: guest.key
   }
 }
 
@@ -41,7 +53,7 @@ function cleanEnvironment() {
 
 async function runPnpm(args, signal, env = process.env) {
   signal.throwIfAborted()
-  const child = spawn(pnpm, args, { cwd: checkout, env, stdio: 'inherit' })
+  const child = spawn(pnpm, args, { cwd: checkout, env, stdio: ['ignore', 'inherit', 'inherit'] })
   function interrupt() {
     if (child.exitCode === null && child.signalCode === null)
       terminateProcessTree(child.pid, 'SIGTERM')
@@ -56,8 +68,12 @@ async function runPnpm(args, signal, env = process.env) {
   }
 }
 
-async function ensureDependencies(signal) {
-  const stamp = join(checkout, '.tmp', 'team-windows-install')
+async function ensureDependencies(signal, clientOnly = false) {
+  const stamp = join(
+    checkout,
+    '.tmp',
+    clientOnly ? 'team-windows-client-install' : 'team-windows-install'
+  )
   const hash = createHash('sha256').update(process.version)
   for (const path of [
     'package.json',
@@ -75,9 +91,9 @@ async function ensureDependencies(signal) {
   const ready = [
     'node_modules/electron/dist/electron.exe',
     'node_modules/bun/package.json',
-    'cloud/apps/team/node_modules/tsx',
-    'cloud/apps/team/node_modules/pg',
-    pgTool
+    ...(clientOnly
+      ? []
+      : ['cloud/apps/team/node_modules/tsx', 'cloud/apps/team/node_modules/pg', pgTool])
   ]
   if (
     ready.every((path) => existsSync(join(checkout, path))) &&
@@ -87,13 +103,16 @@ async function ensureDependencies(signal) {
   console.log('首次安装或依赖已更新。请等待 Electron 下载和原生模块编译完成。')
   try {
     await runPnpm(['install', '--frozen-lockfile'], signal)
-    await runPnpm(
-      ['-C', 'cloud', '--filter', '@orca-cloud/team', 'install', '--frozen-lockfile'],
-      signal
-    )
+    if (!clientOnly) {
+      await runPnpm(
+        ['-C', 'cloud', '--filter', '@orca-cloud/team', 'install', '--frozen-lockfile'],
+        signal
+      )
+      signal.throwIfAborted()
+      if (!existsSync(join(checkout, pgTool)))
+        throw new Error('缺少 PostgreSQL。请检查 pnpm 的可选依赖设置。')
+    }
     signal.throwIfAborted()
-    if (!existsSync(join(checkout, pgTool)))
-      throw new Error('缺少 PostgreSQL。请检查 pnpm 的可选依赖设置。')
     await writeFile(stamp, fingerprint)
   } catch (error) {
     console.error(
@@ -107,35 +126,69 @@ function pending(_request, response) {
   response.writeHead(503, { Connection: 'close' }).end('Starting Orca Team')
 }
 
-export async function withTeamPorts(run) {
+export async function withTeamPorts(run, address) {
   const clients = createServer()
   const runner = createServer()
+  const bindings = [
+    [clients, '127.0.0.1', 8787],
+    [runner, '127.0.0.1', 8788]
+  ]
+  const lan = address ? { server: createServer(), invites: invitations(address) } : null
+  if (lan) bindings.push([lan.server, address, 8787])
   try {
-    for (const [server, port] of [
-      [clients, 8787],
-      [runner, 8788]
-    ]) {
+    for (const [server, host, port] of bindings) {
       server.on('request', pending)
-      server.listen({ host: '127.0.0.1', port, exclusive: true })
+      server.listen({ host, port, exclusive: true })
       await once(server, 'listening').catch((error) => {
         throw new Error(
-          `端口 ${port} 不可用（${error.code}）。请检查是否已启动团队版。不会关闭其他程序。`
+          `无法监听 ${host}:${port}（${error.code}）。请检查网卡或是否已启动团队版。不会关闭其他程序。`
         )
       })
     }
     await run({
       clients,
       runner,
+      lan,
       ready() {
-        clients.off('request', pending)
-        runner.off('request', pending)
+        for (const [server] of bindings) server.off('request', pending)
       }
     })
   } finally {
-    for (const server of [clients, runner]) {
+    for (const [server] of bindings) {
       server.close()
       server.closeAllConnections()
     }
+  }
+}
+
+async function startGuest(signal) {
+  console.log('[1/2] 仅安装桌面依赖。同事端不启动数据库或执行器。')
+  await ensureDependencies(signal, true)
+  const guest = await joinTeam(signal)
+  if (!guest) return
+  console.log(`[2/2] 已连接 ${guest.url}，以${guest.displayName}的身份进入。`)
+  console.log('打开 Bots → 团队协作 → 我的会话 → 支付联调（模拟）。')
+  await runPnpm(['dev'], signal, guestEnv(process.env, guest))
+}
+
+async function hostDesktop(signal, env, invites) {
+  function showInvites() {
+    console.log('每位同事复制自己的一行完整邀请到 Start-Team-Client.cmd。仅在可信局域网内分享。')
+    for (const guest of invites)
+      console.log(`${guest.displayName}：
+${guest.link}`)
+    console.log('在此窗口按回车可重新显示。主机重启后需要新邀请。')
+  }
+  showInvites()
+  if (process.stdin.isTTY) {
+    process.stdin.on('data', showInvites)
+    process.stdin.resume()
+  }
+  try {
+    await runPnpm(['dev'], signal, env)
+  } finally {
+    process.stdin.off('data', showInvites)
+    process.stdin.pause()
   }
 }
 
@@ -144,7 +197,11 @@ async function start(signal) {
     throw new Error('请在 Windows x64 中运行 cloud\\Start-Orca-Team.cmd。')
   }
   cleanEnvironment()
-  const root = join(process.env.LOCALAPPDATA, 'OrcaTeam')
+  const mode = process.argv[2] ?? 'local'
+  if (mode === 'client') return startGuest(signal)
+  if (mode !== 'local' && mode !== 'host') throw new Error('未知启动模式。')
+  const address = mode === 'host' ? await chooseAddress(signal) : undefined
+  const root = join(process.env.LOCALAPPDATA, 'OrcaTeam', address ? 'lan' : '')
   await mkdir(root, { recursive: true })
   const config = join(root, 'bot-ids.txt')
   if (!existsSync(config)) await writeFile(config, '', { flag: 'wx' })
@@ -173,20 +230,21 @@ async function start(signal) {
         ...ports,
         pool: database.pool,
         signal,
-        async openDesktop(ownerId) {
+        async openDesktop(ownerId, invites) {
           const env = desktopEnv(process.env, ownerId, ids)
           console.log('[4/4] 启动 Orca Team', env.ORCA_DEV_USER_DATA_PATH)
           console.log('打开 Bots → 团队协作 → 我的会话 → 支付联调（模拟）。')
           console.log(`真实 Bot 白名单：${ids.length} 个。配置文件 ${config}`)
           console.log('请保留此窗口。退出开发版或按 Ctrl+C 可停止本次服务。')
-          await runPnpm(['dev'], signal, env)
+          if (invites) await hostDesktop(signal, env, invites)
+          else await runPnpm(['dev'], signal, env)
         }
       })
     } finally {
       console.log('正在关闭本机团队服务和数据库，保留测试记录。')
       await database.close()
     }
-  })
+  }, address)
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
